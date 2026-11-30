@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wi-Fi Motion Radar — Live CSI &amp; RF Waterfall</title>
+<style>
+  :root {
+    --bg: #080c14;
+    --panel: #0e1624;
+    --border: #1e2d45;
+    --text: #dce7f7;
+    --muted: #7a8fa8;
+    --still: #22d3ee;
+    --micro: #f59e0b;
+    --motion: #f43f5e;
+    --cal: #a78bfa;
+    --good: #34d399;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top, #111b2e 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 14px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 14px 18px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .dot {
+    width: 12px; height: 12px; border-radius: 50%; background: var(--still);
+    box-shadow: 0 0 12px var(--still); transition: background 0.15s, box-shadow 0.15s;
+  }
+  h1 { font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge {
+    font-size: 11px; padding: 5px 10px; border-radius: 999px;
+    background: #132036; border: 1px solid var(--border); color: var(--text);
+  }
+  .badge.live { border-color: var(--good); color: var(--good); }
+  .badge.warn { border-color: var(--micro); color: var(--micro); }
+  .badge.bfi { border-color: var(--still); color: var(--still); }
+
+  .top-grid {
+    display: grid; grid-template-columns: 280px 1fr; gap: 14px;
+  }
+  @media (max-width: 860px) { .top-grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; position: relative; overflow: hidden;
+  }
+  .card-title {
+    font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  .radar-box {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; text-align: center;
+  }
+  #radarCanvas { width: 220px; height: 220px; display: block; }
+  .state-pill {
+    font-size: 16px; font-weight: 700; letter-spacing: 0.1em;
+    padding: 6px 16px; border-radius: 8px;
+    border: 1px solid var(--still); color: var(--still);
+    background: rgba(34, 211, 238, 0.1);
+    transition: all 0.15s ease;
+  }
+  .state-pill.MOTION {
+    border-color: var(--motion); color: #fff; background: rgba(244, 63, 94, 0.35);
+    box-shadow: 0 0 22px rgba(244, 63, 94, 0.55);
+  }
+  .state-pill.MICRO-MOTION {
+    border-color: var(--micro); color: var(--micro); background: rgba(245, 158, 11, 0.18);
+  }
+  .state-pill.CALIBRATING {
+    border-color: var(--cal); color: var(--cal); background: rgba(167, 139, 250, 0.18);
+  }
+
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+  }
+  @media (max-width: 720px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat {
+    background: #0b111e; border: 1px solid #172338; border-radius: 8px; padding: 10px 12px;
+  }
+  .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+  .stat-val { font-size: 18px; font-weight: 700; margin-top: 4px; }
+
+  canvas.wide {
+    width: 100%; display: block; border-radius: 8px;
+    background: #060910; border: 1px solid #162235;
+  }
+  #scopeCanvas { height: 175px; }
+  #waterfallCanvas { height: 260px; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    padding: 12px 16px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  button {
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    padding: 8px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: #142238; color: var(--text);
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: #1c2f4c; border-color: var(--still); }
+  button.active { background: rgba(244, 63, 94, 0.25); border-color: var(--motion); color: #fff; }
+  button.primary { border-color: var(--still); color: var(--still); }
+
+  .slider-wrap { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  input[type="range"] { accent-color: var(--still); cursor: pointer; }
+  .status-bar {
+    font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap;
+    justify-content: space-between; gap: 8px; padding: 4px 4px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="dot" id="liveDot"></div>
+      <div>
+        <h1>Wi-Fi Motion Radar</h1>
+        <div class="sub" id="subTitle">Connecting to local RF stream...</div>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge" id="backendBadge">BACKEND: --</span>
+      <span class="badge" id="freqBadge">CH: --</span>
+      <span class="badge" id="injectBadge">INJECT: OFF</span>
+      <span class="badge bfi" id="bfiBadge">VHT BFI: 0</span>
+    </div>
+  </header>
+
+  <div class="top-grid">
+    <div class="card radar-box">
+      <div class="card-title" style="width:100%;">
+        <span>Motion Pulse</span>
+        <span id="calText">READY</span>
+      </div>
+      <canvas id="radarCanvas" width="220" height="220"></canvas>
+      <div class="state-pill" id="statePill">WAITING</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Motion Energy Oscilloscope</span>
+        <span id="threshInfo">THRESH: --</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-label">Motion Score</div>
+          <div class="stat-val" id="scoreVal">0.000</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Signal (RSSI)</div>
+          <div class="stat-val" id="rssiVal">-- dBm</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Packet Rate</div>
+          <div class="stat-val" id="rateVal">0.0 Hz</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Breathing Band</div>
+          <div class="stat-val" id="breathVal">--</div>
+        </div>
+      </div>
+      <canvas id="scopeCanvas" class="wide" width="900" height="175"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span id="wfTitle">Live Subcarrier CSI Perturbation Waterfall (Time → Subcarrier Perturbation)</span>
+      <span id="binInfo">BINS: -- | RX: --</span>
+    </div>
+    <canvas id="waterfallCanvas" class="wide" width="1200" height="260"></canvas>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="btnCal">Calibrate Empty Room (5s)</button>
+    <button id="btnFilter">Router Filter: ON</button>
+    <button id="btnRecord">Record JSONL</button>
+    <button id="btnAudio">Audio Ping: OFF</button>
+    <div class="slider-wrap">
+      <span>Sensitivity (&sigma;):</span>
+      <input type="range" id="sensSlider" min="1.5" max="8.0" step="0.1" value="3.5">
+      <strong id="sensVal" style="color:var(--text);">3.5</strong>
+    </div>
+  </div>
+
+  <div class="status-bar">
+    <span id="statusNote">Waiting for frames...</span>
+    <span id="pktStats">Matched: 0 / Total: 0</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const scopeCanvas = document.getElementById("scopeCanvas");
+  const scopeCtx = scopeCanvas.getContext("2d");
+  const wfCanvas = document.getElementById("waterfallCanvas");
+  const wfCtx = wfCanvas.getContext("2d");
+  const radarCanvas = document.getElementById("radarCanvas");
+  const radarCtx = radarCanvas.getContext("2d");
+
+  const el = (id) => document.getElementById(id);
+  const scoreHistory = [];
+  const maxHistory = 220;
+  let lastThreshMotion = 0.2;
+  let lastThreshMicro = 0.1;
+  let lastState = "WAITING";
+  let lastScore = 0;
+  let radarAngle = 0;
+  let filterTarget = true;
+  let recording = false;
+  let audioEnabled = false;
+  let audioCtx = null;
+  let lastBeepTs = 0;
+
+  // Initialize black waterfall canvas.
+  wfCtx.fillStyle = "#060910";
+  wfCtx.fillRect(0, 0, wfCanvas.width, wfCanvas.height);
+
+  function colorMap(v) {
+    // Smooth dark-blue -> cyan -> yellow -> red-magenta RF colormap for [0..1]
+    const x = Math.max(0, Math.min(1, v));
+    let r = 0, g = 0, b = 0;
+    if (x < 0.25) {
+      const t = x / 0.25;
+      r = Math.round(6 + t * 8);
+      g = Math.round(12 + t * 48);
+      b = Math.round(28 + t * 110);
+    } else if (x < 0.55) {
+      const t = (x - 0.25) / 0.30;
+      r = Math.round(14 + t * 24);
+      g = Math.round(60 + t * 165);
+      b = Math.round(138 + t * 90);
+    } else if (x < 0.80) {
+      const t = (x - 0.55) / 0.25;
+      r = Math.round(38 + t * 212);
+      g = Math.round(225 - t * 45);
+      b = Math.round(228 - t * 185);
+    } else {
+      const t = (x - 0.80) / 0.20;
+      r = Math.round(250);
+      g = Math.round(180 - t * 125);
+      b = Math.round(43 + t * 90);
+    }
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function pushWaterfallColumn(row) {
+    if (!row || !row.length) return;
+    const w = wfCanvas.width;
+    const h = wfCanvas.height;
+    const colW = 4;
+    // Scroll existing spectrogram left by colW pixels.
+    wfCtx.drawImage(wfCanvas, colW, 0, w - colW, h, 0, 0, w - colW, h);
+    const n = row.length;
+    const cellH = h / n;
+    for (let i = 0; i < n; i++) {
+      wfCtx.fillStyle = colorMap(row[i]);
+      wfCtx.fillRect(w - colW, h - (i + 1) * cellH, colW, Math.ceil(cellH) + 1);
+    }
+  }
+
+  function drawScope() {
+    const w = scopeCanvas.width;
+    const h = scopeCanvas.height;
+    scopeCtx.fillStyle = "#060910";
+    scopeCtx.fillRect(0, 0, w, h);
+
+    // Subtle horizontal grid
+    scopeCtx.strokeStyle = "#142034";
+    scopeCtx.lineWidth = 1;
+    for (let i = 1; i <= 4; i++) {
+      const y = (h * i) / 5;
+      scopeCtx.beginPath();
+      scopeCtx.moveTo(0, y);
+      scopeCtx.lineTo(w, y);
+      scopeCtx.stroke();
+    }
+
+    if (scoreHistory.length < 2) return;
+    const peak = Math.max(
+      lastThreshMotion * 1.45,
+      ...scoreHistory.map((p) => p.score),
+      0.15
+    );
+    const toY = (val) => h - 10 - (Math.min(val, peak) / peak) * (h - 20);
+
+    // Micro-motion threshold line
+    const yMicro = toY(lastThreshMicro);
+    scopeCtx.setLineDash([4, 4]);
+    scopeCtx.strokeStyle = "rgba(245, 158, 11, 0.6)";
+    scopeCtx.beginPath();
+    scopeCtx.moveTo(0, yMicro);
+    scopeCtx.lineTo(w, yMicro);
+    scopeCtx.stroke();
+
+    // Motion threshold line
+    const yMot = toY(lastThreshMotion);
+    scopeCtx.strokeStyle = "rgba(244, 63, 94, 0.85)";
+    scopeCtx.beginPath();
+    scopeCtx.moveTo(0, yMot);
+    scopeCtx.lineTo(w, yMot);
+    scopeCtx.stroke();
+    scopeCtx.setLineDash([]);
+
+    // Fill area under motion curve
+    const dx = w / (maxHistory - 1);
+    const xOffset = w - (scoreHistory.length - 1) * dx;
+    scopeCtx.beginPath();
+    scopeCtx.moveTo(xOffset, h);
+    for (let i = 0; i < scoreHistory.length; i++) {
+      scopeCtx.lineTo(xOffset + i * dx, toY(scoreHistory[i].score));
+    }
+    scopeCtx.lineTo(w, h);
+    scopeCtx.closePath();
+    scopeCtx.fillStyle = lastState === "MOTION"
+      ? "rgba(244, 63, 94, 0.24)"
+      : lastState === "MICRO-MOTION"
+        ? "rgba(245, 158, 11, 0.18)"
+        : "rgba(34, 211, 238, 0.16)";
+    scopeCtx.fill();
+
+    // Crisp signal trace
+    scopeCtx.beginPath();
+    for (let i = 0; i < scoreHistory.length; i++) {
+      const x = xOffset + i * dx;
+      const y = toY(scoreHistory[i].score);
+      if (i === 0) scopeCtx.moveTo(x, y);
+      else scopeCtx.lineTo(x, y);
+    }
+    scopeCtx.lineWidth = 2;
+    scopeCtx.strokeStyle = lastState === "MOTION"
+      ? "#f43f5e"
+      : lastState === "MICRO-MOTION"
+        ? "#f59e0b"
+        : "#22d3ee";
+    scopeCtx.stroke();
+  }
+
+  function drawRadar() {
+    const w = radarCanvas.width;
+    const h = radarCanvas.height;
+    const cx = w / 2, cy = h / 2, R = 92;
+    radarCtx.clearRect(0, 0, w, h);
+
+    const accent = lastState === "MOTION" ? "#f43f5e"
+      : lastState === "MICRO-MOTION" ? "#f59e0b"
+      : lastState === "CALIBRATING" ? "#a78bfa"
+      : "#22d3ee";
+
+    // Concentric range rings
+    radarCtx.strokeStyle = "#1a2b44";
+    radarCtx.lineWidth = 1;
+    for (let r = R / 3; r <= R; r += R / 3) {
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      radarCtx.stroke();
+    }
+    radarCtx.beginPath();
+    radarCtx.moveTo(cx - R, cy); radarCtx.lineTo(cx + R, cy);
+    radarCtx.moveTo(cx, cy - R); radarCtx.lineTo(cx, cy + R);
+    radarCtx.stroke();
+
+    // Sweeping beam
+    radarAngle = (radarAngle + (lastState === "MOTION" ? 0.08 : 0.035)) % (Math.PI * 2);
+    radarCtx.save();
+    radarCtx.translate(cx, cy);
+    radarCtx.rotate(radarAngle);
+    const grad = radarCtx.createRadialGradient(0, 0, 4, 0, 0, R);
+    grad.addColorStop(0, "rgba(34,211,238,0.02)");
+    grad.addColorStop(1, lastState === "MOTION" ? "rgba(244,63,94,0.42)" : "rgba(34,211,238,0.28)");
+    radarCtx.fillStyle = grad;
+    radarCtx.beginPath();
+    radarCtx.moveTo(0, 0);
+    radarCtx.arc(0, 0, R, -0.45, 0);
+    radarCtx.closePath();
+    radarCtx.fill();
+    radarCtx.restore();
+
+    // Pulsing energy ring proportional to motion score
+    const norm = Math.min(1, lastScore / Math.max(lastThreshMotion * 1.4, 0.1));
+    const pulseR = 14 + norm * (R - 18);
+    radarCtx.beginPath();
+    radarCtx.arc(cx, cy, pulseR, 0, Math.PI * 2);
+    radarCtx.strokeStyle = accent;
+    radarCtx.lineWidth = 2.5;
+    radarCtx.stroke();
+
+    radarCtx.beginPath();
+    radarCtx.arc(cx, cy, 6, 0, Math.PI * 2);
+    radarCtx.fillStyle = accent;
+    radarCtx.fill();
+
+    requestAnimationFrame(drawRadar);
+  }
+  requestAnimationFrame(drawRadar);
+
+  function maybeBeep(state) {
+    if (!audioEnabled || state !== "MOTION") return;
+    const now = performance.now();
+    if (now - lastBeepTs < 900) return;
+    lastBeepTs = now;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.18);
+    } catch (_) {}
+  }
+
+  function applyUpdate(d) {
+    lastState = d.state || "WAITING";
+    lastScore = d.motion_score || 0;
+    lastThreshMotion = d.threshold_motion || 0.2;
+    lastThreshMicro = d.threshold_micro || 0.1;
+
+    scoreHistory.push({ score: lastScore });
+    if (scoreHistory.length > maxHistory) scoreHistory.shift();
+
+    const pill = el("statePill");
+    pill.textContent = lastState;
+    pill.className = "state-pill " + lastState;
+
+    const dot = el("liveDot");
+    const col = lastState === "MOTION" ? "#f43f5e"
+      : lastState === "MICRO-MOTION" ? "#f59e0b"
+      : lastState === "CALIBRATING" ? "#a78bfa"
+      : "#22d3ee";
+    dot.style.background = col;
+    dot.style.boxShadow = `0 0 12px ${col}`;
+
+    el("scoreVal").textContent = lastScore.toFixed(3);
+    el("rssiVal").textContent = `${d.rssi_dbm} dBm`;
+    el("rateVal").textContent = `${d.pkt_rate_hz.toFixed(1)} Hz`;
+    if (d.mode === "csi") {
+      el("breathVal").textContent = d.respiration_bpm
+        ? `${d.respiration_bpm} BPM`
+        : `SNR ${d.respiration_energy}`;
+      el("wfTitle").textContent = "Live Subcarrier CSI Perturbation Waterfall (Real OFDM CSI)";
+    } else {
+      el("breathVal").textContent = "CSI Only";
+      el("wfTitle").textContent = "Live RF Signal Energy Waterfall (Monitor Radiotap Mode)";
+    }
+
+    el("threshInfo").textContent = `MOTION >= ${lastThreshMotion.toFixed(3)} | BASE ${d.baseline_mean.toFixed(3)}`;
+    el("binInfo").textContent = `BINS: ${d.num_bins} | RX CHAINS: ${d.num_rx}`;
+    el("calText").textContent = d.calibrating ? `CAL ${Math.round(d.calibration_progress * 100)}%` : "LOCKED";
+
+    el("backendBadge").textContent = `BACKEND: ${(d.backend || d.mode || "--").toUpperCase()}`;
+    el("backendBadge").className = "badge live";
+    el("freqBadge").textContent = `${d.freq_mhz} MHz`;
+    el("bfiBadge").textContent = `VHT BFI: ${d.vht_bfi_count || 0}`;
+
+    if (d.injection_active) {
+      el("injectBadge").textContent = `INJECT: ON (${d.injection_count})`;
+      el("injectBadge").className = "badge live";
+    } else if (d.injection_error) {
+      el("injectBadge").textContent = "INJECT: BLOCKED";
+      el("injectBadge").className = "badge warn";
+    } else {
+      el("injectBadge").textContent = "INJECT: OFF";
+      el("injectBadge").className = "badge";
+    }
+
+    el("subTitle").textContent = `Target: ${d.target_bssid || "ALL"} | Source: ${d.src_mac || "--"}`;
+    el("statusNote").textContent = d.injection_error || d.status_note || "Live";
+    el("pktStats").textContent = `Matched: ${d.packets_matched} / Total: ${d.packets_total}`;
+
+    filterTarget = Boolean(d.filter_target);
+    el("btnFilter").textContent = `Router Filter: ${filterTarget ? "ON" : "OFF"}`;
+    recording = Boolean(d.recording);
+    el("btnRecord").textContent = recording ? "Stop Recording" : "Record JSONL";
+    el("btnRecord").className = recording ? "active" : "";
+
+    pushWaterfallColumn(d.waterfall_row);
+    drawScope();
+    maybeBeep(lastState);
+  }
+
+  function applyHeartbeat(st) {
+    el("backendBadge").textContent = `BACKEND: ${(st.backend || "--").toUpperCase()}`;
+    el("statusNote").textContent = st.injection_error || st.status_note || "Listening...";
+    el("pktStats").textContent = `Matched: ${st.packets_matched || 0} / Total: ${st.packets_total || 0}`;
+    if (st.target_bssid) {
+      el("subTitle").textContent = `Target: ${st.target_bssid} (waiting for packets...)`;
+    }
+  }
+
+  // Controls
+  el("btnCal").addEventListener("click", () => {
+    fetch("/api/calibrate", { method: "POST" });
+  });
+  el("btnFilter").addEventListener("click", () => {
+    filterTarget = !filterTarget;
+    fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filter_target: filterTarget }),
+    });
+  });
+  el("btnRecord").addEventListener("click", () => {
+    recording = !recording;
+    fetch("/api/record", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enable: recording }),
+    });
+  });
+  el("btnAudio").addEventListener("click", () => {
+    audioEnabled = !audioEnabled;
+    el("btnAudio").textContent = `Audio Ping: ${audioEnabled ? "ON" : "OFF"}`;
+    el("btnAudio").className = audioEnabled ? "primary" : "";
+  });
+  el("sensSlider").addEventListener("input", (e) => {
+    const val = parseFloat(e.target.value);
+    el("sensVal").textContent = val.toFixed(1);
+    fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sensitivity_sigma: val }),
+    });
+  });
+
+  // Subscribe to SSE live stream
+  const es = new EventSource("/events");
+  es.onmessage = (evt) => {
+    try { applyUpdate(JSON.parse(evt.data)); } catch (_) {}
+  };
+  es.addEventListener("heartbeat", (evt) => {
+    try { applyHeartbeat(JSON.parse(evt.data)); } catch (_) {}
+  });
+  es.onerror = () => {
+    el("statusNote").textContent = "Stream disconnected — retrying...";
+  };
+})();
+</script>
+</body>
+</html>

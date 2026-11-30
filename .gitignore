@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+recordings/
+csi_live_*/
+*.csi
+*.pcap
+*.pcapng

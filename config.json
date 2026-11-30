@@ -1,0 +1,38 @@
+{
+  "_provenance": "Measured read-only on 2026-11-30 from Windows host connected to 192.168.1.5",
+  "router": {
+    "model": "D-Link DSL-G2452GE",
+    "firmware": "MO_1.00b22",
+    "gateway_ip": "192.168.1.5",
+    "bssid_24ghz": "0c:0e:76:5a:2e:ad",
+    "ssid_24ghz": "Wifi_Perso_2.4Ghz",
+    "channel_24ghz": 1,
+    "freq_24ghz_mhz": 2412,
+    "cbw_24ghz": "HT20",
+    "bssid_5ghz": null,
+    "channel_5ghz": null,
+    "freq_5ghz_mhz": null,
+    "cbw_5ghz": null
+  },
+  "receiver": {
+    "adapter": "Intel Wi-Fi 6 AX200 160MHz",
+    "default_monitor_iface": "mon0"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765
+  },
+  "dsp": {
+    "window_size": 40,
+    "history_frames": 180,
+    "sensitivity_sigma": 3.5,
+    "micro_motion_sigma": 2.0,
+    "calibration_seconds": 5.0,
+    "hold_seconds": 1.2
+  },
+  "injection": {
+    "enabled_by_default": false,
+    "rate_hz": 25.0,
+    "max_rate_hz": 60.0
+  }
+}
